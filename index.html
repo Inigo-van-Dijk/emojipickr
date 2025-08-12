@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Emoji Picker</title>
+    <style>
+        /* Basic reset */
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen,
+                Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+            background: #f9fafb;
+            color: #111827;
+            padding: 1rem;
+        }
+        h1 { text-align: center; margin-bottom: 0.5rem; }
+
+        /* Tagline below title */
+        .tagline {
+            text-align: center;
+            margin-bottom: 1.5rem;
+            color: #374151;
+            font-size: 1rem;
+        }
+
+        /* Helper text below search bar */
+        .helper {
+            text-align: center;
+            margin-top: -1rem; /* pull it a bit closer to the input */
+            margin-bottom: 2rem;
+            color: #6b7280;
+            font-size: 0.875rem;
+        }
+
+        /* Search bar */
+        #search {
+            width: 100%;
+            padding: 1rem;
+            font-size: 1.25rem;
+            border: 2px solid #d1d5db;
+            border-radius: 0.5rem;
+            margin-bottom: 2rem;
+        }
+
+        /* Category heading */
+        .category {
+            margin-top: 2rem;
+        }
+        .category h2 {
+            font-size: 1.5rem;
+            margin-bottom: 0.75rem;
+            color: #374151;
+        }
+
+        /* Emoji grid */
+        .emoji-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));
+            gap: 0.5rem;
+        }
+        .emoji {
+            font-size: 1.75rem;
+            cursor: pointer;
+            transition: transform 0.1s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.5rem 0;
+            border-radius: 0.375rem;
+            user-select: none;
+        }
+        .emoji:hover { background: #e5e7eb; }
+        .emoji:active { transform: scale(0.9); }
+
+        /* Toast */
+        #toast {
+            position: fixed;
+            bottom: 1.5rem;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #111827;
+            color: #fff;
+            padding: 0.75rem 1.25rem;
+            border-radius: 0.5rem;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+        #toast.show { opacity: 0.9; }
+    </style>
+</head>
+<body>
+    <h1>Emoji Picker</h1>
+    <p class="tagline">Fast, easy &amp; forever ad free.</p>
+    <input type="text" id="search" placeholder="Search emojis... (e.g., happy, food, flag)" />
+    <p class="helper">Click any emoji to copy it to your clipboard.</p>
+
+    <div id="container"></div>
+
+    <div id="toast">Copied!</div>
+
+    <script>
+        (function () {
+            /**
+             * Fetch emoji data from CDN (approximately 3k emojis).
+             * The data structure for each emoji in the JSON:
+             * {
+             *   "emoji": "😀",
+             *   "description": "grinning face",
+             *   "aliases": ["grinning"],
+             *   "tags": ["smile", "happy"],
+             *   "unicode_version": "6.1",
+             *   "ios_version": "6.0",
+             *   "category": "Smileys & Emotion" (property might be "group" depending on dataset)
+             * }
+             */
+            // Load the local file that lives next to this HTML instead of hitting the network
+            const DATA_URL = "./emoji.json";
+            const container = document.getElementById("container");
+            const searchInput = document.getElementById("search");
+            const toast = document.getElementById("toast");
+
+            let emojis = [];
+            let grouped = {};
+
+            fetch(DATA_URL)
+                .then((res) => res.json())
+                .then((data) => {
+                    /*
+                     * The local emoji.json uses the following schema (excerpt):
+                     * {
+                     *   "codes": "1F600",
+                     *   "char": "😀",
+                     *   "name": "grinning face",
+                     *   "category": "Smileys & Emotion (face-smiling)",
+                     *   "group": "Smileys & Emotion",
+                     *   "subgroup": "face-smiling"
+                     * }
+                     *
+                     * The rest of the code expects these property names:
+                     *   emoji, description, aliases, tags, group/category
+                     * We normalise the dataset here so the rest of the app
+                     * can stay unchanged.
+                     */
+                    emojis = data.map((item) => ({
+                        emoji: item.emoji || item.char,
+                        description: item.description || item.name,
+                        aliases: item.aliases || [],
+                        tags: item.tags || [],
+                        // Preserve both group & category so downstream logic works
+                        group: item.group || item.category,
+                        category: item.category || item.group,
+                    }));
+
+                    groupEmojis();
+                    renderEmojis(grouped);
+                })
+                .catch((err) => {
+                    console.error("Failed to load emoji data", err);
+                    container.textContent = "Failed to load emojis.";
+                });
+
+            /** Group emojis by category */
+            function groupEmojis() {
+                grouped = {};
+                emojis.forEach((e) => {
+                    const category = e.group || e.category || "Other";
+                    if (!grouped[category]) grouped[category] = [];
+                    grouped[category].push(e);
+                });
+            }
+
+            /** Render full grouped list */
+            function renderEmojis(groupObj) {
+                container.innerHTML = "";
+                Object.keys(groupObj).forEach((cat) => {
+                    const section = document.createElement("section");
+                    section.className = "category";
+                    section.innerHTML = `<h2>${cat}</h2>`;
+
+                    const grid = document.createElement("div");
+                    grid.className = "emoji-grid";
+
+                    groupObj[cat].forEach((e) => {
+                        const btn = document.createElement("div");
+                        btn.className = "emoji";
+                        btn.textContent = e.emoji;
+                        btn.title = e.description;
+                        btn.addEventListener("click", () => copyEmoji(e.emoji));
+                        grid.appendChild(btn);
+                    });
+
+                    section.appendChild(grid);
+                    container.appendChild(section);
+                });
+            }
+
+            /** Copy to clipboard and show toast */
+            function copyEmoji(char) {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(char).then(showToast).catch(showToast);
+                } else {
+                    // Fallback method
+                    const textarea = document.createElement("textarea");
+                    textarea.value = char;
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    try {
+                        document.execCommand("copy");
+                    } catch (err) {
+                        console.error("Copy failed", err);
+                    }
+                    document.body.removeChild(textarea);
+                    showToast();
+                }
+            }
+
+            /** Show toast message */
+            function showToast() {
+                toast.classList.add("show");
+                setTimeout(() => toast.classList.remove("show"), 1500);
+            }
+
+            /** Handle live search */
+            searchInput.addEventListener("input", () => {
+                const query = searchInput.value.trim().toLowerCase();
+                if (!query) {
+                    // Render grouped view again
+                    renderEmojis(grouped);
+                    return;
+                }
+
+                const filtered = emojis.filter((e) => {
+                    const haystack = [
+                        e.emoji,
+                        e.description,
+                        ...(e.aliases || []),
+                        ...(e.tags || []),
+                    ]
+                        .join(" ")
+                        .toLowerCase();
+                    return haystack.includes(query);
+                });
+
+                // Display all filtered emojis in one grid
+                const tempGroup = { Search: filtered };
+                renderEmojis(tempGroup);
+            });
+        })();
+    </script>
+</body>
+</html>
