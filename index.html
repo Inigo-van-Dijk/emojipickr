@@ -18,10 +18,24 @@
 
         /* Tagline below title */
         .tagline {
-            text-align: center;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 0.5rem;
             margin-bottom: 1.5rem;
             color: #374151;
             font-size: 1rem;
+        }
+
+        /* GitHub link/icon */
+        .gh-link {
+            display: inline-flex;
+            align-items: center;
+        }
+        .gh-link svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
         }
 
         /* Helper text below search bar */
@@ -92,7 +106,13 @@
 </head>
 <body>
     <h1>Emoji Picker</h1>
-    <p class="tagline">Fast, easy &amp; forever ad free.</p>
+    <p class="tagline">Fast, easy &amp; forever ad free.
+        <a href="https://github.com/Inigo-van-Dijk/emojipickr" class="gh-link" target="_blank" rel="noopener" aria-label="GitHub repository">
+            <svg aria-hidden="true" viewBox="0 0 16 16">
+                <path fill-rule="evenodd" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2 .37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 012-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"></path>
+            </svg>
+        </a>
+    </p>
     <input type="text" id="search" placeholder="Search emojis... (e.g., happy, food, flag)" />
     <p class="helper">Click any emoji to copy it to your clipboard.</p>
 
@@ -100,154 +120,7 @@
 
     <div id="toast">Copied!</div>
 
-    <script>
-        (function () {
-            /**
-             * Fetch emoji data from CDN (approximately 3k emojis).
-             * The data structure for each emoji in the JSON:
-             * {
-             *   "emoji": "😀",
-             *   "description": "grinning face",
-             *   "aliases": ["grinning"],
-             *   "tags": ["smile", "happy"],
-             *   "unicode_version": "6.1",
-             *   "ios_version": "6.0",
-             *   "category": "Smileys & Emotion" (property might be "group" depending on dataset)
-             * }
-             */
-            // Load the local file that lives next to this HTML instead of hitting the network
-            const DATA_URL = "./emoji.json";
-            const container = document.getElementById("container");
-            const searchInput = document.getElementById("search");
-            const toast = document.getElementById("toast");
-
-            let emojis = [];
-            let grouped = {};
-
-            fetch(DATA_URL)
-                .then((res) => res.json())
-                .then((data) => {
-                    /*
-                     * The local emoji.json uses the following schema (excerpt):
-                     * {
-                     *   "codes": "1F600",
-                     *   "char": "😀",
-                     *   "name": "grinning face",
-                     *   "category": "Smileys & Emotion (face-smiling)",
-                     *   "group": "Smileys & Emotion",
-                     *   "subgroup": "face-smiling"
-                     * }
-                     *
-                     * The rest of the code expects these property names:
-                     *   emoji, description, aliases, tags, group/category
-                     * We normalise the dataset here so the rest of the app
-                     * can stay unchanged.
-                     */
-                    emojis = data.map((item) => ({
-                        emoji: item.emoji || item.char,
-                        description: item.description || item.name,
-                        aliases: item.aliases || [],
-                        tags: item.tags || [],
-                        // Preserve both group & category so downstream logic works
-                        group: item.group || item.category,
-                        category: item.category || item.group,
-                    }));
-
-                    groupEmojis();
-                    renderEmojis(grouped);
-                })
-                .catch((err) => {
-                    console.error("Failed to load emoji data", err);
-                    container.textContent = "Failed to load emojis.";
-                });
-
-            /** Group emojis by category */
-            function groupEmojis() {
-                grouped = {};
-                emojis.forEach((e) => {
-                    const category = e.group || e.category || "Other";
-                    if (!grouped[category]) grouped[category] = [];
-                    grouped[category].push(e);
-                });
-            }
-
-            /** Render full grouped list */
-            function renderEmojis(groupObj) {
-                container.innerHTML = "";
-                Object.keys(groupObj).forEach((cat) => {
-                    const section = document.createElement("section");
-                    section.className = "category";
-                    section.innerHTML = `<h2>${cat}</h2>`;
-
-                    const grid = document.createElement("div");
-                    grid.className = "emoji-grid";
-
-                    groupObj[cat].forEach((e) => {
-                        const btn = document.createElement("div");
-                        btn.className = "emoji";
-                        btn.textContent = e.emoji;
-                        btn.title = e.description;
-                        btn.addEventListener("click", () => copyEmoji(e.emoji));
-                        grid.appendChild(btn);
-                    });
-
-                    section.appendChild(grid);
-                    container.appendChild(section);
-                });
-            }
-
-            /** Copy to clipboard and show toast */
-            function copyEmoji(char) {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(char).then(showToast).catch(showToast);
-                } else {
-                    // Fallback method
-                    const textarea = document.createElement("textarea");
-                    textarea.value = char;
-                    document.body.appendChild(textarea);
-                    textarea.select();
-                    try {
-                        document.execCommand("copy");
-                    } catch (err) {
-                        console.error("Copy failed", err);
-                    }
-                    document.body.removeChild(textarea);
-                    showToast();
-                }
-            }
-
-            /** Show toast message */
-            function showToast() {
-                toast.classList.add("show");
-                setTimeout(() => toast.classList.remove("show"), 1500);
-            }
-
-            /** Handle live search */
-            searchInput.addEventListener("input", () => {
-                const query = searchInput.value.trim().toLowerCase();
-                if (!query) {
-                    // Render grouped view again
-                    renderEmojis(grouped);
-                    return;
-                }
-
-                const filtered = emojis.filter((e) => {
-                    const haystack = [
-                        e.emoji,
-                        e.description,
-                        ...(e.aliases || []),
-                        ...(e.tags || []),
-                    ]
-                        .join(" ")
-                        .toLowerCase();
-                    return haystack.includes(query);
-                });
-
-                // Display all filtered emojis in one grid
-                const tempGroup = { Search: filtered };
-                renderEmojis(tempGroup);
-            });
-        })();
-    </script>
+    <!-- Main application script -->
+    <script type="module" src="./index.js"></script>
 </body>
 </html>
